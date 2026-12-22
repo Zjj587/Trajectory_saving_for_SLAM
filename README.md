@@ -1,56 +1,78 @@
-# Trajectory_saving_for_SLAM
-This is a project to timely export the trajectory in a SLAM project to a .txt file in TUM format.
-## 1.Prerequisites
-Ubuntu 64-bit 18.04 or 20.04. ROS Melodic or Noetic. [ROS Installation](http://wiki.ros.org/ROS/Installation)
-## 2.Code changes to fit your SLAM
-Because the coordinate system naming of the SLAM system may be different, this needs to be changed.<br>
-<br>
-trajectorysave.cpp lines 26 and 28 ：<br>
+# Save a ROS1 TF trajectory for SLAM evaluation
 
-```
-listener.waitForTransform("/camera_init", "/aft_mapped", ros::Time(0), ros::Duration(1));
-listener.lookupTransform("/camera_init", "/aft_mapped", ros::Time(0), transform);
-```
+Record a transform from your running SLAM system as a TUM trajectory, then
+plot it with [evo](https://github.com/MichaelGrupp/evo). The recorder writes
+`./test.txt` in the directory where you start the node. **Use a fresh
+directory for each run:** opening that filename again replaces its contents.
 
-Change `"/camera_init" `and `"/aft_mapped"` to the new coordinate system.<br>
-1. You can view the coordinate system of the current SLAM system through the following command：
-```
+![Point-LIO trajectory from the example](src/image/tra-point-lio-1.png)
+
+## Choose your frames
+
+The default lookup returns the pose of `/aft_mapped` in `/camera_init`.
+Inspect your TF tree first:
+
+```bash
 rosrun rqt_tf_tree rqt_tf_tree
 ```
 
-<div align="center">
-  <img src="https://github.com/Zjj587/Trajectory_saving_for_SLAM/blob/main/tftree.png" width="600px" alt="M3DGR Logo">
-</div>
-2. If you see the tftree as shown above,change the code as:
+![Example ROS transform tree](tftree.png)
 
-```
-listener.waitForTransform("/map", "/base_link", ros::Time(0), ros::Duration(1));
-listener.lookupTransform("/map", "/base_link", ros::Time(0), transform);
-```
+If your robot publishes a different pair, edit **both** `waitForTransform`
+and `lookupTransform` in [trajectorysave.cpp](src/src/trajectorysave.cpp)
+before building. For example, use `/map` as the target and `/base_link` as
+the source to record the base in the map frame. These names are in the
+source code, not launch parameters.
 
-## 3.Compile
-Clone the repository and catkin_make:
-```
-git clone https://github.com/Zjj587/Trajectory_saving_for_SLAM.git
-cd Trajectory_saving_for_SLAM
+## Build
+
+The original example targets Ubuntu 18.04 or 20.04 with ROS Melodic or
+Noetic ([ROS installation](http://wiki.ros.org/ROS/Installation)). Use a
+ROS1 shell with catkin, TF and Eigen available. After cloning this repository
+and selecting your frames, run from the checkout root:
+
+```bash
 catkin_make
-source devel/setup.bash && rosrun test_pkg save_traj_as_tum
+source devel/setup.bash
 ```
-## 4.Example
-To run Example, you need to install and configure [Point-LIO](https://github.com/hku-mars/Point-LIO) and [evo](https://github.com/MichaelGrupp/evo). And no need to change the code.
-```
-# termianl 1: run Foint-LIO
-roslaunch point_lio mapping_avia.launch
 
-# terminal 2: run save_traj_as_tum
-rosrun test_pkg save_traj_as_tum
+## Record and plot
 
-# terminal 3: play data
-rosbag play yourbag.bag
+With your SLAM system running and the transform available, use the sourced
+shell above. Start the recorder in a new directory and stop it with Ctrl+C
+after motion has been recorded.
+
+```bash
+run_dir="$(mktemp -d)" && cd "$run_dir" && rosrun test_pkg save_traj_as_tum
 ```
-After running:
-```
-cd ~/save_traj
+
+In that same directory, inspect the rows before plotting. The temporary
+directory is for a quick check; retain any run you need in durable storage.
+
+```bash
+head -n 3 test.txt
 evo_traj tum test.txt -p
 ```
-![trajectorysave](https://github.com/Zjj587/Trajectory_saving_for_SLAM/blob/main/test_pkg/image/tra-point-lio-1.png)
+
+Each successful lookup writes `timestamp tx ty tz qx qy qz qw`. The node
+polls the latest TF at a target of 20 Hz. Repeated timestamps are possible;
+plotting a trajectory is not an accuracy evaluation.
+
+## Point-LIO example
+
+For the original [Point-LIO](https://github.com/hku-mars/Point-LIO) example,
+use the default frame pair. Start the following in a separate shell with
+Point-LIO configured:
+
+```bash
+roslaunch point_lio mapping_avia.launch
+```
+
+Start the recorder as above, then play a compatible bag in a third shell:
+
+```bash
+rosbag play yourbag.bag
+```
+
+If the output is empty, confirm the frame pair exists during playback and
+check the recorder's terminal for transform errors.
